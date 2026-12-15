@@ -8,8 +8,8 @@ permissions:
   id-token: write
 
 jobs:
-  call-pinned-workflow:
+  call-mismatched-workflow-ref:
     permissions:
       contents: read
       id-token: write
-    uses: h1-poc-ghcr-xfer-027fc0/mfy-oidc-7q2/.github/workflows/oidc-reusable.yml@fd33dbc472dc46c9ede6b13e881612ac442a35a0
+    uses: h1-poc-ghcr-xfer-027fc0/mfy-oidc-7q2/.github/workflows/oidc-reusable.yml@attack
