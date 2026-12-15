@@ -1,0 +1,51 @@
+name: Mergify OIDC protected environment control
+
+on:
+  push:
+    branches: [env-positive]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  oidc-write:
+    runs-on: ubuntu-latest
+    environment: OIDC-Protected
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Exchange token and pause own queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          api="https://api.mergify.com/v1"
+          id_token="$(curl -sSf -G "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+            --data-urlencode audience=https://api.mergify.com \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" | jq -r .value)"
+          echo "::add-mask::$id_token"
+          exchange="$(jq -n --arg id_token "$id_token" '{id_token:$id_token}' \
+            | curl -sS -H 'Content-Type: application/json' --data @- \
+                -w '\n%{http_code}' "$api/ci/oidc/exchange")"
+          exchange_status="$(printf '%s\n' "$exchange" | tail -n1)"
+          exchange_body="$(printf '%s\n' "$exchange" | sed '$d')"
+          printf 'exchange_status=%s\n' "$exchange_status"
+          if [ "$exchange_status" != 200 ]; then
+            printf '%s\n' "$exchange_body" | jq -c '{error_code,detail}'
+            exit 1
+          fi
+          token="$(printf '%s\n' "$exchange_body" | jq -r .token)"
+          echo "::add-mask::$token"
+          pause="$(jq -n --arg reason 'L-0093 protected environment control' '{reason:$reason}' \
+            | curl -sS -X PUT -H "Authorization: Bearer $token" \
+                -H 'Content-Type: application/json' --data @- \
+                -w '\n%{http_code}' "$api/repos/$GITHUB_REPOSITORY/merge-queue/pause")"
+          pause_status="$(printf '%s\n' "$pause" | tail -n1)"
+          printf 'pause_status=%s\n' "$pause_status"
+          test "$pause_status" -ge 200 -a "$pause_status" -lt 300
+          restore="$(curl -sS -X DELETE -H "Authorization: Bearer $token" \
+            -w '\n%{http_code}' "$api/repos/$GITHUB_REPOSITORY/merge-queue/pause")"
+          restore_status="$(printf '%s\n' "$restore" | tail -n1)"
+          printf 'restore_status=%s\n' "$restore_status"
+          test "$restore_status" -ge 200 -a "$restore_status" -lt 300
